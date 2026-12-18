@@ -1,0 +1,116 @@
+name: LCS Android RC2
+on:
+  push:
+    paths:
+      - 'LCS-Underground-1.0-Android-source.zip'
+      - '.github/workflows/android-rc2.yml'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: lcs-android-rc2-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  verify:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract and verify source
+        run: |
+          test -f LCS-Underground-1.0-Android-source.zip
+          unzip -t LCS-Underground-1.0-Android-source.zip
+          unzip -q LCS-Underground-1.0-Android-source.zip -d project
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22.16.0'
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - name: Verify Java and bundled game
+        working-directory: project
+        run: |
+          bash tools/host-checks.sh
+          sha256sum app/src/main/assets/index.html > /tmp/game.sha256
+          python3 tools/build_asset.py
+          sha256sum -c /tmp/game.sha256
+      - name: Engine regression tests
+        working-directory: project/game
+        run: LCS_NATIVE_TESTS=1 LCS_COUNT=20 LCS_CHRONICLE_COUNT=20 node --test --test-concurrency=4 test-world.cjs test-living.cjs test-material.cjs test-politics.cjs test-encounters.cjs test-autonomy.cjs test-chronicle.cjs test-refinement.cjs
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - name: Native bridge browser tests
+        working-directory: project
+        run: |
+          python3 -m pip install playwright==1.51.0
+          python3 -m playwright install --with-deps chromium
+          python3 tools/test_native_browser.py
+  apk:
+    runs-on: ubuntu-24.04
+    needs: verify
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q LCS-Underground-1.0-Android-source.zip -d project
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Compile Android
+        working-directory: project
+        run: gradle --no-daemon :app:assembleDebug :app:assembleDebugAndroidTest :app:lintDebug
+      - name: Verify APK signature and checksum
+        working-directory: project/app/build/outputs/apk/debug
+        run: |
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs app-debug.apk
+          sha256sum app-debug.apk > SHA256SUMS
+          sha256sum -c SHA256SUMS
+      - uses: actions/upload-artifact@v4
+        with:
+          name: LCS-Underground-1.0-RC2-debug
+          path: |
+            project/app/build/outputs/apk/debug/app-debug.apk
+            project/app/build/outputs/apk/debug/SHA256SUMS
+            project/app/build/reports/lint-results-debug.html
+          if-no-files-found: error
+  emulator:
+    runs-on: ubuntu-24.04
+    needs: apk
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@v4
+      - run: unzip -q LCS-Underground-1.0-Android-source.zip -d project
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: android-actions/setup-android@v3
+      - run: sdkmanager 'platforms;android-35' 'build-tools;35.0.0' 'platform-tools'
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          arch: x86_64
+          target: google_apis
+          disable-animations: true
+          script: cd project && gradle --no-daemon :app:connectedDebugAndroidTest
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: instrumentation-results
+          path: project/app/build/outputs/androidTest-results/
+          if-no-files-found: warn

@@ -2,7 +2,7 @@ name: LCS Android RC2
 on:
   push:
     paths:
-      - 'LCS-Underground-1.0-Android-source.zip'
+      - 'source-parts/**'
       - '.github/workflows/android-rc2.yml'
   workflow_dispatch:
 permissions:
@@ -18,7 +18,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Extract and verify source
         run: |
-          test -f LCS-Underground-1.0-Android-source.zip
+          cat source-parts/*.b64 | base64 -d > LCS-Underground-1.0-Android-source.zip
+          echo '78589fbe02c3df3579b8c0085ae5137b06defa51f77c879aa56299a7039e432d  LCS-Underground-1.0-Android-source.zip' | sha256sum -c -
           unzip -t LCS-Underground-1.0-Android-source.zip
           unzip -q LCS-Underground-1.0-Android-source.zip -d project
       - uses: actions/setup-node@v4
@@ -53,7 +54,10 @@ jobs:
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -q LCS-Underground-1.0-Android-source.zip -d project
+      - run: |
+          cat source-parts/*.b64 | base64 -d > LCS-Underground-1.0-Android-source.zip
+          echo '78589fbe02c3df3579b8c0085ae5137b06defa51f77c879aa56299a7039e432d  LCS-Underground-1.0-Android-source.zip' | sha256sum -c -
+          unzip -q LCS-Underground-1.0-Android-source.zip -d project
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -86,7 +90,10 @@ jobs:
     timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - run: unzip -q LCS-Underground-1.0-Android-source.zip -d project
+      - run: |
+          cat source-parts/*.b64 | base64 -d > LCS-Underground-1.0-Android-source.zip
+          echo '78589fbe02c3df3579b8c0085ae5137b06defa51f77c879aa56299a7039e432d  LCS-Underground-1.0-Android-source.zip' | sha256sum -c -
+          unzip -q LCS-Underground-1.0-Android-source.zip -d project
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
